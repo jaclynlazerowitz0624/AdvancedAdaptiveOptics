@@ -6,7 +6,7 @@
 
 class Slider {
 public:
-    float x, y, width, height;
+   float x, y, width, height;
     float minValue, maxValue;
     float currentValue;
     std::string label;
@@ -18,7 +18,7 @@ public:
         if (event.type == sf::Event::MouseButtonPressed && event.mouseButton.button == sf::Mouse::Left) {
             sf::Vector2i localMouse = sf::Mouse::getPosition(window);
             float mouseX = static_cast<float>(localMouse.x);
-            float mouseY = static_cast<float>(localMouse.y);
+         float mouseY = static_cast<float>(localMouse.y);
 
             if (mouseX >= x - 10.0f && mouseX <= x + width + 10.0f && mouseY >= y - 15.0f && mouseY <= y + height + 25.0f) {
                 isDragging = true;
