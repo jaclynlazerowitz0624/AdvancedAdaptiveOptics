@@ -23,12 +23,12 @@ public:
             if (mouseX >= x - 10.0f && mouseX <= x + width + 10.0f && mouseY >= y - 15.0f && mouseY <= y + height + 25.0f) {
                 isDragging = true;
                 updateValueFromMouse(mouseX);
-            }
+        }
         }
         else if (event.type == sf::Event::MouseButtonReleased && event.mouseButton.button == sf::Mouse::Left) {
             isDragging = false;
         }
-    }
+  }
 
     void update(const sf::RenderWindow& window) {
         if (isDragging) {
@@ -39,7 +39,7 @@ public:
 
     void adjustValue(float delta) {
         currentValue = std::clamp(currentValue + delta, minValue, maxValue);
-   }
+  }
 
     void draw(sf::RenderWindow& window, const sf::Font& font) {
         sf::RectangleShape track(sf::Vector2f(width, height));
@@ -72,7 +72,7 @@ private:
     void updateValueFromMouse(float mouseX) {
         float normalized = (mouseX - x) / width;
         normalized = std::clamp(normalized, 0.0f, 1.0f);
-        currentValue = minValue + normalized * (maxValue - minValue);
+        currentValue= minValue + normalized * (maxValue - minValue);
     }
 };
 
