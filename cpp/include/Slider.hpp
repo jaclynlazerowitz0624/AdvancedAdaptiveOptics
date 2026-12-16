@@ -1,4 +1,4 @@
-k#ifndef SLIDER_HPP
+#ifndef SLIDER_HPP
 #define SLIDER_HPP
 
 #include <SFML/Graphics.hpp>
