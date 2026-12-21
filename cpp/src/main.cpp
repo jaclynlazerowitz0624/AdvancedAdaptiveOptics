@@ -2,6 +2,7 @@
 #include <iostream>
 #include <vector>
 #include <random>
+#include <cmath>
 #include "../include/MatrixLoader.hpp"
 #include "../include/ColorMapper.hpp"
 #include "../include/Slider.hpp"
@@ -9,7 +10,7 @@
 int main() {
     std::cout << "Initializing Advanced Adaptive Optics Engine..." << std::endl;
 
-    const int gridSize = 20; 
+    const int gridSize = 20;
     sf::RenderWindow window(sf::VideoMode(1000, 850), "Adaptive Optical Matrix Engine");
     window.setFramerateLimit(60);
 
@@ -34,10 +35,14 @@ int main() {
     std::string csvPath = "../matlab/baseline_matrix.csv";
     std::vector<std::vector<double>> wavefrontMatrix = MatrixLoader::loadCSV(csvPath, gridSize);
 
-    float originX = 60.0f; // Eye diagram stays safely on the left
+    // Separate Kalman state estimate and covariance so wavefrontMatrix is never permanently shrunk
+    std::vector<std::vector<double>> estimatedMatrix = wavefrontMatrix;
+    double kalmanP = 1.0;
+    const double kalmanQ = 0.02; // Process noise covariance
+
+    float originX = 60.0f;
     float originY = 80.0f;
 
-    // Sliders positioned cleanly on the right sidebar
     Slider prescriptionSlider(560.0f, 110.0f, 240.0f, 10.0f, -6.00f, 6.00f, 1.0f, "Prescription Power", "D");
     Slider noiseSlider(560.0f, 220.0f, 240.0f, 10.0f, 0.0f, 50.0f, 0.0f, "Noise Injection", "dB");
 
@@ -47,7 +52,7 @@ int main() {
     while (window.isOpen()) {
         sf::Event event;
         while (window.pollEvent(event)) {
-            if (event.type == sf::Event::Closed) 
+            if (event.type == sf::Event::Closed)
                 window.close();
 
             prescriptionSlider.handleEvent(event, window);
@@ -58,15 +63,26 @@ int main() {
                     window.close();
                 }
                 else if (event.key.code == sf::Keyboard::C) {
-                    for (auto& row : wavefrontMatrix) {
-                        for (double& val : row) {
-                            val *= 0.90;
+                    // Predict covariance and compute measurement noise covariance R from slider dB
+                    kalmanP += kalmanQ;
+                    double noiseDB = static_cast<double>(noiseSlider.currentValue);
+                    double noiseStdDev = (noiseDB > 0.0) ? (noiseDB / 50.0) : 0.0;
+                    double kalmanR = std::max(0.001, noiseStdDev * noiseStdDev);
+                    double kalmanK = kalmanP / (kalmanP + kalmanR);
+
+                    for (int i = 0; i < gridSize; ++i) {
+                        for (int j = 0; j < gridSize; ++j) {
+                            double scaledSignal = wavefrontMatrix[i][j] * static_cast<double>(prescriptionSlider.currentValue);
+                            double measurement = scaledSignal + noiseStdDev * noiseDistribution(generator);
+                            estimatedMatrix[i][j] = estimatedMatrix[i][j] + kalmanK * (measurement - estimatedMatrix[i][j]);
                         }
                     }
-                    std::cout << "Executing Kalman state estimation closed-loop step...\n";
+
+                    kalmanP = (1.0 - kalmanK) * kalmanP;
+                    std::cout << "Kalman step applied (K=" << kalmanK << ", R=" << kalmanR << ").\n";
                 }
                 else if (event.key.code == sf::Keyboard::Up) {
-                    prescriptionSlider.adjustValue(0.2f); // Fine tuning after click adjustments
+                    prescriptionSlider.adjustValue(0.2f);
                 }
                 else if (event.key.code == sf::Keyboard::Down) {
                     prescriptionSlider.adjustValue(-0.2f);
@@ -74,17 +90,23 @@ int main() {
                 else if (event.key.code == sf::Keyboard::Left) {
                     csvPath = "../matlab/baseline_matrix.csv";
                     wavefrontMatrix = MatrixLoader::loadCSV(csvPath, gridSize);
+                    estimatedMatrix = wavefrontMatrix;
+                    kalmanP = 1.0;
                     std::cout << "Switched to baseline wavefront profile." << std::endl;
                 }
                 else if (event.key.code == sf::Keyboard::Right) {
                     csvPath = "../matlab/astigmatism_matrix.csv";
                     wavefrontMatrix = MatrixLoader::loadCSV(csvPath, gridSize);
+                    estimatedMatrix = wavefrontMatrix;
+                    kalmanP = 1.0;
                     std::cout << "Switched to astigmatism wavefront profile." << std::endl;
                 }
                 else if (event.key.code == sf::Keyboard::R) {
                     prescriptionSlider.currentValue = 1.0f;
                     noiseSlider.currentValue = 0.0f;
-                    std::cout << "Reset parameters to default.\n";
+                    estimatedMatrix = wavefrontMatrix;
+                    kalmanP = 1.0;
+                    std::cout << "Reset parameters and Kalman state to default.\n";
                 }
             }
         }
@@ -95,14 +117,13 @@ int main() {
         window.clear(sf::Color(15, 15, 25));
 
         double cellSize = 420.0 / gridSize;
-        double minVal = -7.0; 
+        double minVal = -7.0;
         double maxVal = 7.0;
 
         double centerX = gridSize / 2.0;
         double centerY = gridSize / 2.0;
         double radius = gridSize / 2.0;
 
-        // Render Wavefront Heatmap Grid on the Left
         for (int i = 0; i < gridSize; ++i) {
             for (int j = 0; j < gridSize; ++j) {
                 sf::RectangleShape cell(sf::Vector2f(cellSize - 2.0f, cellSize - 2.0f));
@@ -111,10 +132,9 @@ int main() {
                 double dx = j - centerX + 0.5;
                 double dy = i - centerY + 0.5;
                 if ((dx * dx + dy * dy) <= (radius * radius)) {
-                    double baseVal = wavefrontMatrix[i][j];
-                    double noiseDB = noiseSlider.currentValue;
+                    double noiseDB = static_cast<double>(noiseSlider.currentValue);
                     double noiseFactor = (noiseDB > 0.0) ? (noiseDB / 50.0) * noiseDistribution(generator) : 0.0;
-                    double val = (baseVal * prescriptionSlider.currentValue) + noiseFactor;
+                    double val = estimatedMatrix[i][j] + noiseFactor;
 
                     cell.setFillColor(valueToColor(val, minVal, maxVal));
                 } else {
@@ -124,11 +144,9 @@ int main() {
             }
         }
 
-        // Draw Sidebar Sliders & Live Value Readouts
         prescriptionSlider.draw(window, font);
         noiseSlider.draw(window, font);
 
-        // Draw Telemetry HUD Box on Sidebar
         if (fontLoaded) {
             float currentTime = updateClock.restart().asSeconds();
             currentFPS = 1.0f / (currentTime > 0.0f ? currentTime : 0.001f);
