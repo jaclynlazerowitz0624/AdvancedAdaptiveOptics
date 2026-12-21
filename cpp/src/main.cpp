@@ -16,10 +16,9 @@ int main() {
     window.setFramerateLimit(60);
 
     sf::Font font;
-    bool fontLoaded = true;
-    if (!font.loadFromFile("assets/font.ttf")) {
-        std::cout << "Warning: Could not load font from assets/font.ttf. HUD text rendering disabled.\n";
-        fontLoaded = false;
+    bool fontLoaded = font.loadFromFile("assets/font.ttf") || font.loadFromFile("../assets/font.ttf");
+    if (!fontLoaded) {
+        std::cout << "Warning: Could not load font from assets/font.ttf or ../assets/font.ttf. HUD text rendering disabled.\n";
     }
 
     sf::Text hudText;
@@ -177,8 +176,8 @@ int main() {
             }
         }
 
-        prescriptionSlider.draw(window, font);
-        noiseSlider.draw(window, font);
+        prescriptionSlider.draw(window, font, fontLoaded);
+        noiseSlider.draw(window, font, fontLoaded);
 
         if (fontLoaded) {
             float currentTime = updateClock.restart().asSeconds();

@@ -25,7 +25,6 @@ public:
             float mouseX = static_cast<float>(localMouse.x);
             float mouseY = static_cast<float>(localMouse.y);
 
-            // Hitbox padding for easy clicking
             if (mouseX >= x - 10.0f && mouseX <= x + width + 10.0f && mouseY >= y - 30.0f && mouseY <= y + height + 30.0f) {
                 isDragging = true;
                 updateValueFromMouse(mouseX);
@@ -47,65 +46,73 @@ public:
         currentValue = std::clamp(currentValue + delta, minValue, maxValue);
     }
 
-    void draw(sf::RenderWindow& window, const sf::Font& font) {
-        // 1. Draw Title and Range at the top in parentheses
-        if (font.getInfo().family != "") {
+    void draw(sf::RenderWindow& window, const sf::Font& font, bool fontLoaded) {
+        // 1. Title and range at the top in parentheses
+        if (fontLoaded) {
             sf::Text titleText;
             titleText.setFont(font);
             titleText.setCharacterSize(15);
             titleText.setFillColor(sf::Color::White);
-            
+
             std::stringstream rangeStream;
             rangeStream << std::fixed << std::setprecision(2);
             rangeStream << title << " (" << minValue << " to " << maxValue << " " << unit << ")";
             titleText.setString(rangeStream.str());
-            titleText.setPosition(x, y - 26.0f);
+            titleText.setPosition(x, y - 28.0f);
             window.draw(titleText);
         }
 
-        // 2. Draw slider track background
+        // 2. Slider track
         sf::RectangleShape track(sf::Vector2f(width, height));
         track.setPosition(x, y);
         track.setFillColor(sf::Color(80, 80, 110));
         window.draw(track);
 
-        // 3. Calculate handle position based on value (Click-to-Jump)
-        float normalized = (currentValue - minValue) / (maxValue - minValue);
+        // 3. Handle position
+        float rangeSpan = (maxValue - minValue);
+        float normalized = (rangeSpan != 0.0f) ? ((currentValue - minValue) / rangeSpan) : 0.0f;
+        normalized = std::clamp(normalized, 0.0f, 1.0f);
         float handleX = x + (normalized * width);
 
-        // Draw handle
         sf::CircleShape handle(8.0f);
         handle.setPosition(handleX - 8.0f, y + (height / 2.0f) - 8.0f);
         handle.setFillColor(sf::Color(0, 220, 180));
         window.draw(handle);
 
-        // 4. Draw Real-Time Value Display Box next to the slider
-        sf::RectangleShape valBox(sf::Vector2f(75.0f, 26.0f));
-        valBox.setPosition(x + width + 15.0f, y - 7.0f);
+        // 4. Real-time value display box next to the slider
+        float boxX = x + width + 15.0f;
+        float boxY = y - 10.0f;
+        float boxW = 85.0f;
+        float boxH = 30.0f;
+
+        sf::RectangleShape valBox(sf::Vector2f(boxW, boxH));
+        valBox.setPosition(boxX, boxY);
         valBox.setFillColor(sf::Color(25, 25, 40));
         valBox.setOutlineColor(sf::Color(0, 220, 180));
-        valBox.setOutlineThickness(1.0f);
+        valBox.setOutlineThickness(1.5f);
         window.draw(valBox);
 
-        if (font.getInfo().family != "") {
+        if (fontLoaded) {
             sf::Text valText;
             valText.setFont(font);
             valText.setCharacterSize(14);
             valText.setFillColor(sf::Color(0, 255, 200));
-            
+
             std::stringstream valStream;
             valStream << std::fixed << std::setprecision(2) << currentValue;
             valText.setString(valStream.str());
-            valText.setPosition(x + width + 23.0f, y - 3.0f);
+            valText.setPosition(boxX + 8.0f, boxY + 6.0f);
             window.draw(valText);
         }
     }
 
 private:
     void updateValueFromMouse(float mouseX) {
+        float rangeSpan = (maxValue - minValue);
+        if (rangeSpan == 0.0f) return;
         float normalized = (mouseX - x) / width;
         normalized = std::clamp(normalized, 0.0f, 1.0f);
-        currentValue = minValue + normalized * (maxValue - minValue);
+        currentValue = minValue + normalized * rangeSpan;
     }
 };
 
