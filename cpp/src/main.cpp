@@ -12,21 +12,26 @@ int main() {
     std::cout << "Initializing Advanced Adaptive Optics Engine..." << std::endl;
 
     const int gridSize = 20;
-    sf::RenderWindow window(sf::VideoMode(1000, 850), "Adaptive Optical Matrix Engine");
+    sf::RenderWindow window(sf::VideoMode(1040, 860), "Adaptive Optical Matrix Engine");
     window.setFramerateLimit(60);
 
     sf::Font font;
-    bool fontLoaded = font.loadFromFile("assets/font.ttf") || font.loadFromFile("../assets/font.ttf");
+    bool fontLoaded =
+        font.loadFromFile("assets/font.ttf") ||
+        font.loadFromFile("../assets/font.ttf") ||
+        font.loadFromFile("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf") ||
+        font.loadFromFile("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf");
+
     if (!fontLoaded) {
-        std::cout << "Warning: Could not load font from assets/font.ttf or ../assets/font.ttf. HUD text rendering disabled.\n";
+        std::cout << "Warning: Could not load any TTF font. HUD text rendering disabled.\n";
     }
 
     sf::Text hudText;
     if (fontLoaded) {
         hudText.setFont(font);
-        hudText.setCharacterSize(18);
+        hudText.setCharacterSize(16);
         hudText.setFillColor(sf::Color::White);
-        hudText.setPosition(560.0f, 320.0f);
+        hudText.setPosition(560.0f, 650.0f);
     }
 
     sf::Clock updateClock;
@@ -40,13 +45,21 @@ int main() {
     std::vector<std::vector<double>> kalmanP(gridSize, std::vector<double>(gridSize, 1.0));
     const double kalmanQ = 0.02;      // Process noise covariance
     double filteredNoiseScale = 1.0;  // Damps live screen noise as C is pressed
+    double lastAvgK = 0.0;
+    double lastR = 0.001;
 
     float originX = 60.0f;
     float originY = 80.0f;
 
-    Slider prescriptionSlider(560.0f, 110.0f, 240.0f, 10.0f, -6.00f, 6.00f, 1.0f, "Prescription Power", "D");
-    Slider noiseSlider(560.0f, 220.0f, 240.0f, 10.0f, 0.0f, 50.0f, 0.0f, "Noise Injection", "dB");
+    // Interactive control sliders on the right sidebar
+    Slider prescriptionSlider(560.0f, 100.0f, 240.0f, 10.0f, -6.00f, 6.00f, 1.0f, "Prescription Power", "D", false, 2);
+    Slider noiseSlider(560.0f, 195.0f, 240.0f, 10.0f, 0.0f, 50.0f, 0.0f, "Noise Injection", "dB", false, 2);
     float lastNoiseDB = noiseSlider.currentValue;
+
+    // Live EKF telemetry sliders & value boxes (mirrors terminal output)
+    Slider kSlider(560.0f, 305.0f, 240.0f, 10.0f, -1.00f, 1.00f, static_cast<float>(lastAvgK), "Kalman Gain (avg K)", "", true, 4);
+    Slider rSlider(560.0f, 400.0f, 240.0f, 10.0f, 0.00f, 2.00f, static_cast<float>(lastR), "Measurement Noise (R)", "", true, 4);
+    Slider noiseScaleSlider(560.0f, 495.0f, 240.0f, 10.0f, 0.00f, 1.00f, static_cast<float>(filteredNoiseScale), "Noise Scale", "", true, 4);
 
     std::default_random_engine generator;
     std::normal_distribution<double> noiseDistribution(0.0, 1.0);
@@ -98,6 +111,13 @@ int main() {
                     // Visibly calm live rendered noise on screen
                     filteredNoiseScale *= 0.65;
                     double avgK = totalGain / (gridSize * gridSize);
+
+                    lastAvgK = avgK;
+                    lastR = kalmanR;
+                    kSlider.setValue(static_cast<float>(avgK));
+                    rSlider.setValue(static_cast<float>(kalmanR));
+                    noiseScaleSlider.setValue(static_cast<float>(filteredNoiseScale));
+
                     std::cout << "EKF step applied (avg K=" << avgK << ", R=" << kalmanR
                               << ", noiseScale=" << filteredNoiseScale << ").\n";
                 }
@@ -113,6 +133,7 @@ int main() {
                     estimatedMatrix = wavefrontMatrix;
                     kalmanP.assign(gridSize, std::vector<double>(gridSize, 1.0));
                     filteredNoiseScale = 1.0;
+                    noiseScaleSlider.setValue(static_cast<float>(filteredNoiseScale));
                     std::cout << "Switched to baseline wavefront profile." << std::endl;
                 }
                 else if (event.key.code == sf::Keyboard::Right) {
@@ -121,15 +142,21 @@ int main() {
                     estimatedMatrix = wavefrontMatrix;
                     kalmanP.assign(gridSize, std::vector<double>(gridSize, 1.0));
                     filteredNoiseScale = 1.0;
+                    noiseScaleSlider.setValue(static_cast<float>(filteredNoiseScale));
                     std::cout << "Switched to astigmatism wavefront profile." << std::endl;
                 }
                 else if (event.key.code == sf::Keyboard::R) {
-                    prescriptionSlider.currentValue = 1.0f;
-                    noiseSlider.currentValue = 0.0f;
+                    prescriptionSlider.setValue(1.0f);
+                    noiseSlider.setValue(0.0f);
                     lastNoiseDB = noiseSlider.currentValue;
                     estimatedMatrix = wavefrontMatrix;
                     kalmanP.assign(gridSize, std::vector<double>(gridSize, 1.0));
                     filteredNoiseScale = 1.0;
+                    lastAvgK = 0.0;
+                    lastR = 0.001;
+                    kSlider.setValue(static_cast<float>(lastAvgK));
+                    rSlider.setValue(static_cast<float>(lastR));
+                    noiseScaleSlider.setValue(static_cast<float>(filteredNoiseScale));
                     std::cout << "Reset parameters and EKF state to default.\n";
                 }
             }
@@ -140,6 +167,7 @@ int main() {
 
         if (std::abs(noiseSlider.currentValue - lastNoiseDB) > 0.01f) {
             filteredNoiseScale = 1.0;
+            noiseScaleSlider.setValue(static_cast<float>(filteredNoiseScale));
             lastNoiseDB = noiseSlider.currentValue;
         }
 
@@ -178,6 +206,9 @@ int main() {
 
         prescriptionSlider.draw(window, font, fontLoaded);
         noiseSlider.draw(window, font, fontLoaded);
+        kSlider.draw(window, font, fontLoaded);
+        rSlider.draw(window, font, fontLoaded);
+        noiseScaleSlider.draw(window, font, fontLoaded);
 
         if (fontLoaded) {
             float currentTime = updateClock.restart().asSeconds();

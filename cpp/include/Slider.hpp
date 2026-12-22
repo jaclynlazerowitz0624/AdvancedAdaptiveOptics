@@ -15,11 +15,21 @@ public:
     std::string title;
     std::string unit;
     bool isDragging;
+    bool readOnly;
+    int precision;
 
-    Slider(float startX, float startY, float w, float h, float minV, float maxV, float initV, std::string t, std::string u)
-        : x(startX), y(startY), width(w), height(h), minValue(minV), maxValue(maxV), currentValue(initV), title(t), unit(u), isDragging(false) {}
+    Slider(float startX, float startY, float w, float h, float minV, float maxV, float initV,
+           std::string t, std::string u, bool isReadOnly = false, int decimals = 2)
+        : x(startX), y(startY), width(w), height(h), minValue(minV), maxValue(maxV),
+          currentValue(initV), title(t), unit(u), isDragging(false), readOnly(isReadOnly), precision(decimals) {}
+
+    void setValue(float newVal) {
+        currentValue = std::clamp(newVal, minValue, maxValue);
+    }
 
     void handleEvent(const sf::Event& event, const sf::RenderWindow& window) {
+        if (readOnly) return;
+
         if (event.type == sf::Event::MouseButtonPressed && event.mouseButton.button == sf::Mouse::Left) {
             sf::Vector2i localMouse = sf::Mouse::getPosition(window);
             float mouseX = static_cast<float>(localMouse.x);
@@ -36,14 +46,15 @@ public:
     }
 
     void update(const sf::RenderWindow& window) {
-        if (isDragging) {
+        if (!readOnly && isDragging) {
             sf::Vector2i localMouse = sf::Mouse::getPosition(window);
             updateValueFromMouse(static_cast<float>(localMouse.x));
         }
     }
 
     void adjustValue(float delta) {
-        currentValue = std::clamp(currentValue + delta, minValue, maxValue);
+        if (readOnly) return;
+        setValue(currentValue + delta);
     }
 
     void draw(sf::RenderWindow& window, const sf::Font& font, bool fontLoaded) {
@@ -51,21 +62,25 @@ public:
         if (fontLoaded) {
             sf::Text titleText;
             titleText.setFont(font);
-            titleText.setCharacterSize(15);
+            titleText.setCharacterSize(14);
             titleText.setFillColor(sf::Color::White);
 
             std::stringstream rangeStream;
-            rangeStream << std::fixed << std::setprecision(2);
-            rangeStream << title << " (" << minValue << " to " << maxValue << " " << unit << ")";
+            rangeStream << std::fixed << std::setprecision(precision);
+            if (!unit.empty()) {
+                rangeStream << title << " (" << minValue << " to " << maxValue << " " << unit << ")";
+            } else {
+                rangeStream << title << " (" << minValue << " to " << maxValue << ")";
+            }
             titleText.setString(rangeStream.str());
-            titleText.setPosition(x, y - 28.0f);
+            titleText.setPosition(x, y - 24.0f);
             window.draw(titleText);
         }
 
         // 2. Slider track
         sf::RectangleShape track(sf::Vector2f(width, height));
         track.setPosition(x, y);
-        track.setFillColor(sf::Color(80, 80, 110));
+        track.setFillColor(readOnly ? sf::Color(55, 60, 80) : sf::Color(80, 80, 110));
         window.draw(track);
 
         // 3. Handle position
@@ -74,34 +89,34 @@ public:
         normalized = std::clamp(normalized, 0.0f, 1.0f);
         float handleX = x + (normalized * width);
 
-        sf::CircleShape handle(8.0f);
-        handle.setPosition(handleX - 8.0f, y + (height / 2.0f) - 8.0f);
-        handle.setFillColor(sf::Color(0, 220, 180));
+        sf::CircleShape handle(7.5f);
+        handle.setPosition(handleX - 7.5f, y + (height / 2.0f) - 7.5f);
+        handle.setFillColor(readOnly ? sf::Color(110, 180, 255) : sf::Color(0, 220, 180));
         window.draw(handle);
 
         // 4. Real-time value display box next to the slider
         float boxX = x + width + 15.0f;
         float boxY = y - 10.0f;
-        float boxW = 85.0f;
+        float boxW = 95.0f;
         float boxH = 30.0f;
 
         sf::RectangleShape valBox(sf::Vector2f(boxW, boxH));
         valBox.setPosition(boxX, boxY);
         valBox.setFillColor(sf::Color(25, 25, 40));
-        valBox.setOutlineColor(sf::Color(0, 220, 180));
+        valBox.setOutlineColor(readOnly ? sf::Color(110, 180, 255) : sf::Color(0, 220, 180));
         valBox.setOutlineThickness(1.5f);
         window.draw(valBox);
 
         if (fontLoaded) {
             sf::Text valText;
             valText.setFont(font);
-            valText.setCharacterSize(14);
-            valText.setFillColor(sf::Color(0, 255, 200));
+            valText.setCharacterSize(13);
+            valText.setFillColor(readOnly ? sf::Color(150, 210, 255) : sf::Color(0, 255, 200));
 
             std::stringstream valStream;
-            valStream << std::fixed << std::setprecision(2) << currentValue;
+            valStream << std::fixed << std::setprecision(precision) << currentValue;
             valText.setString(valStream.str());
-            valText.setPosition(boxX + 8.0f, boxY + 6.0f);
+            valText.setPosition(boxX + 7.0f, boxY + 7.0f);
             window.draw(valText);
         }
     }
