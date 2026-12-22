@@ -63,7 +63,7 @@ int main() {
     Slider rSlider(560.0f, 385.0f, 240.0f, 10.0f, 0.00f, 2.00f, static_cast<float>(lastR), "Measurement Noise (R)", "", true, 4);
     Slider noiseScaleSlider(560.0f, 475.0f, 240.0f, 10.0f, 0.00f, 1.00f, static_cast<float>(filteredNoiseScale), "Noise Scale", "", true, 4);
 
-    // Live opposing correction bar (magnitude needed to flatten the scaled wavefront estimate)
+    // Live opposing correction bar (magnitude needed to counteract the scaled wavefront estimate)
     Slider lcCorrectionSlider(560.0f, 565.0f, 240.0f, 10.0f, 0.00f, 12.00f, 0.0f, "Opposing LC Correction (avg)", "", true, 3);
 
     std::default_random_engine generator;
@@ -203,15 +203,17 @@ int main() {
                         ? (noiseDB / 50.0) * noiseDistribution(generator) * filteredNoiseScale
                         : 0.0;
 
-                    double currentWavefront = estimatedMatrix[i][j] * static_cast<double>(prescriptionSlider.currentValue);
-                    double opposingCorrection = -currentWavefront;
-                    double residualAfterCorrection = currentWavefront + opposingCorrection;
+                    double prescription = static_cast<double>(prescriptionSlider.currentValue);
+                    double actualWavefront = wavefrontMatrix[i][j] * prescription + noiseFactor;
+                    double estimatedWavefront = estimatedMatrix[i][j] * prescription;
+                    double opposingCorrection = -estimatedWavefront;
+                    double residualAfterCorrection = actualWavefront + opposingCorrection;
 
                     correctionSum += std::abs(opposingCorrection);
                     residualSum += std::abs(residualAfterCorrection);
                     pupilCellCount++;
 
-                    double val = currentWavefront + noiseFactor;
+                    double val = estimatedWavefront + noiseFactor;
                     cell.setFillColor(valueToColor(val, minVal, maxVal));
                 } else {
                     cell.setFillColor(sf::Color(35, 35, 55));
