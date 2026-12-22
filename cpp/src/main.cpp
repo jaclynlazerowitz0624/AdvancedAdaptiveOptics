@@ -4,6 +4,8 @@
 #include <random>
 #include <cmath>
 #include <algorithm>
+#include <iomanip>
+#include <sstream>
 #include "../include/MatrixLoader.hpp"
 #include "../include/ColorMapper.hpp"
 #include "../include/Slider.hpp"
@@ -12,7 +14,7 @@ int main() {
     std::cout << "Initializing Advanced Adaptive Optics Engine..." << std::endl;
 
     const int gridSize = 20;
-    sf::RenderWindow window(sf::VideoMode(1040, 860), "Adaptive Optical Matrix Engine");
+    sf::RenderWindow window(sf::VideoMode(1060, 880), "Adaptive Optical Matrix Engine");
     window.setFramerateLimit(60);
 
     sf::Font font;
@@ -31,7 +33,7 @@ int main() {
         hudText.setFont(font);
         hudText.setCharacterSize(16);
         hudText.setFillColor(sf::Color::White);
-        hudText.setPosition(560.0f, 650.0f);
+        hudText.setPosition(560.0f, 620.0f);
     }
 
     sf::Clock updateClock;
@@ -56,10 +58,13 @@ int main() {
     Slider noiseSlider(560.0f, 195.0f, 240.0f, 10.0f, 0.0f, 50.0f, 0.0f, "Noise Injection", "dB", false, 2);
     float lastNoiseDB = noiseSlider.currentValue;
 
-    // Live EKF telemetry sliders & value boxes (mirrors terminal output)
-    Slider kSlider(560.0f, 305.0f, 240.0f, 10.0f, -1.00f, 1.00f, static_cast<float>(lastAvgK), "Kalman Gain (avg K)", "", true, 4);
-    Slider rSlider(560.0f, 400.0f, 240.0f, 10.0f, 0.00f, 2.00f, static_cast<float>(lastR), "Measurement Noise (R)", "", true, 4);
-    Slider noiseScaleSlider(560.0f, 495.0f, 240.0f, 10.0f, 0.00f, 1.00f, static_cast<float>(filteredNoiseScale), "Noise Scale", "", true, 4);
+    // Live EKF telemetry sliders & value boxes
+    Slider kSlider(560.0f, 295.0f, 240.0f, 10.0f, -1.00f, 1.00f, static_cast<float>(lastAvgK), "Kalman Gain (avg K)", "", true, 4);
+    Slider rSlider(560.0f, 385.0f, 240.0f, 10.0f, 0.00f, 2.00f, static_cast<float>(lastR), "Measurement Noise (R)", "", true, 4);
+    Slider noiseScaleSlider(560.0f, 475.0f, 240.0f, 10.0f, 0.00f, 1.00f, static_cast<float>(filteredNoiseScale), "Noise Scale", "", true, 4);
+
+    // Live opposing correction bar (magnitude needed to flatten the scaled wavefront estimate)
+    Slider lcCorrectionSlider(560.0f, 565.0f, 240.0f, 10.0f, 0.00f, 12.00f, 0.0f, "Opposing LC Correction (avg)", "", true, 3);
 
     std::default_random_engine generator;
     std::normal_distribution<double> noiseDistribution(0.0, 1.0);
@@ -181,6 +186,10 @@ int main() {
         double centerY = gridSize / 2.0;
         double radius = gridSize / 2.0;
 
+        double correctionSum = 0.0;
+        double residualSum = 0.0;
+        int pupilCellCount = 0;
+
         for (int i = 0; i < gridSize; ++i) {
             for (int j = 0; j < gridSize; ++j) {
                 sf::RectangleShape cell(sf::Vector2f(cellSize - 2.0f, cellSize - 2.0f));
@@ -193,9 +202,16 @@ int main() {
                     double noiseFactor = (noiseDB > 0.0)
                         ? (noiseDB / 50.0) * noiseDistribution(generator) * filteredNoiseScale
                         : 0.0;
-                    double displayedEstimate = estimatedMatrix[i][j] * static_cast<double>(prescriptionSlider.currentValue);
-                    double val = displayedEstimate + noiseFactor;
 
+                    double currentWavefront = estimatedMatrix[i][j] * static_cast<double>(prescriptionSlider.currentValue);
+                    double opposingCorrection = -currentWavefront;
+                    double residualAfterCorrection = currentWavefront + opposingCorrection;
+
+                    correctionSum += std::abs(opposingCorrection);
+                    residualSum += std::abs(residualAfterCorrection);
+                    pupilCellCount++;
+
+                    double val = currentWavefront + noiseFactor;
                     cell.setFillColor(valueToColor(val, minVal, maxVal));
                 } else {
                     cell.setFillColor(sf::Color(35, 35, 55));
@@ -204,19 +220,30 @@ int main() {
             }
         }
 
+        double avgCorrection = (pupilCellCount > 0) ? (correctionSum / pupilCellCount) : 0.0;
+        double avgResidual = (pupilCellCount > 0) ? (residualSum / pupilCellCount) : 0.0;
+        lcCorrectionSlider.setValue(static_cast<float>(avgCorrection));
+
         prescriptionSlider.draw(window, font, fontLoaded);
         noiseSlider.draw(window, font, fontLoaded);
         kSlider.draw(window, font, fontLoaded);
         rSlider.draw(window, font, fontLoaded);
         noiseScaleSlider.draw(window, font, fontLoaded);
+        lcCorrectionSlider.draw(window, font, fontLoaded);
 
         if (fontLoaded) {
             float currentTime = updateClock.restart().asSeconds();
             currentFPS = 1.0f / (currentTime > 0.0f ? currentTime : 0.001f);
-            std::string telemetry = "=== System Telemetry ===\n"
-                                    "FPS: " + std::to_string(static_cast<int>(currentFPS)) + "\n"
-                                    "Profile: " + (csvPath.find("baseline") != std::string::npos ? "Baseline" : "Astigmatism");
-            hudText.setString(telemetry);
+
+            std::ostringstream oss;
+            oss << std::fixed << std::setprecision(3);
+            oss << "=== System & Compensation ===\n"
+                << "FPS: " << static_cast<int>(currentFPS) << "\n"
+                << "Profile: " << (csvPath.find("baseline") != std::string::npos ? "Baseline" : "Astigmatism") << "\n"
+                << "Avg LC Correction: " << avgCorrection << "\n"
+                << "Post-Correction Residual: " << avgResidual;
+
+            hudText.setString(oss.str());
             window.draw(hudText);
         }
 
