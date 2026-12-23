@@ -1,81 +1,53 @@
-% lc_correction_demo.m
-% Companion script to demonstrate how an opposing correction flattens
-% a simulated 20x20 wavefront profile across a circular pupil.
+% Quick test script to check opposing correction behavior offline
 
 clear; clc; close all;
 
-gridSize = 20;
-prescriptionD = 1.0;   % Matches default prescriptionSlider value
-noiseDB = 0.0;         % Matches default noiseSlider value (0 to 50 dB)
-csvPath = 'baseline_matrix.csv';  % Switch to 'astigmatism_matrix.csv' to compare
+n = 20;
+rx = 1.0;
+ndb = 0.0;
+fname = 'baseline_matrix.csv';
 
-if ~isfile(csvPath)
-    error('Could not find %s. Run MATLAB from the matlab/ folder.', csvPath);
+if ~isfile(fname)
+    error('Missing %s - run from matlab/ folder.', fname);
 end
 
-rawMatrix = readmatrix(csvPath);
-if ~isequal(size(rawMatrix), [gridSize, gridSize])
-    error('Expected a %dx%d matrix in %s.', gridSize, gridSize, csvPath);
+d = readmatrix(fname);
+if ~isequal(size(d), [n, n])
+    error('Bad grid size in %s.', fname);
 end
 
-% Build circular pupil mask matching the C++ grid geometry
-center = gridSize / 2.0;
-radius = gridSize / 2.0;
-pupilMask = false(gridSize, gridSize);
-for i = 1:gridSize
-    for j = 1:gridSize
-        dx = (j - 1) - center + 0.5;
-        dy = (i - 1) - center + 0.5;
-        if (dx^2 + dy^2) <= (radius^2)
-            pupilMask(i, j) = true;
+c0 = n / 2.0;
+r_max = n / 2.0;
+mask = false(n, n);
+for r = 1:n
+    for c = 1:n
+        if ((c - 1 - c0 + 0.5)^2 + (r - 1 - c0 + 0.5)^2) <= r_max^2
+            mask(r, c) = true;
         end
     end
 end
 
-% Scale wavefront by prescription and add optional noise
-noiseStdDev = 0.0;
-if noiseDB > 0.0
-    noiseStdDev = noiseDB / 50.0;
-end
+sig = 0;
+if ndb > 0, sig = ndb / 50.0; end
 
-wavefront = rawMatrix * prescriptionD + noiseStdDev * randn(gridSize, gridSize);
-wavefront(~pupilMask) = NaN;
+w_pre = d * rx + sig * randn(n, n);
+w_pre(~mask) = NaN;
 
-% Ideal opposing correction and resulting residual
-opposingCorrection = -wavefront;
-residualWavefront = wavefront + opposingCorrection;
-residualWavefront(pupilMask) = 0.0;
+w_fix = -w_pre;
+w_post = w_pre + w_fix;
+w_post(mask) = 0;
 
-% Summary metrics across active pupil cells
-avgBefore = mean(abs(wavefront(pupilMask)), 'omitnan');
-avgCorrection = mean(abs(opposingCorrection(pupilMask)), 'omitnan');
-avgAfter = mean(abs(residualWavefront(pupilMask)), 'omitnan');
+fprintf('Profile: %s | Rx: %.2f D | Noise: %.1f dB\n', fname, rx, ndb);
+fprintf('Avg |Before|: %.4f\n', mean(abs(w_pre(mask)), 'omitnan'));
+fprintf('Avg |Correction|: %.4f\n', mean(abs(w_fix(mask)), 'omitnan'));
+fprintf('Avg |After|: %.4f\n', mean(abs(w_post(mask)), 'omitnan'));
 
-fprintf('Profile: %s | Prescription: %.2f D | Noise: %.1f dB\n', csvPath, prescriptionD, noiseDB);
-fprintf('Avg |Wavefront Before|: %.4f\n', avgBefore);
-fprintf('Avg |Opposing Correction|: %.4f\n', avgCorrection);
-fprintf('Avg |Residual After|: %.4f\n', avgAfter);
-
-% Plot Before, Opposing Correction, and After
 figure('Name', 'Adaptive Optics Opposing Correction Demo', 'Color', 'w');
+subplot(1, 3, 1); imagesc(w_pre, [-7, 7]); axis equal tight; colorbar;
+title('1. Wavefront (Before)'); xlabel('X Grid'); ylabel('Y Grid');
 
-subplot(1, 3, 1);
-imagesc(wavefront, [-7, 7]);
-axis equal tight;
-colorbar;
-title('1. Wavefront (Before)');
-xlabel('X Grid'); ylabel('Y Grid');
+subplot(1, 3, 2); imagesc(w_fix, [-7, 7]); axis equal tight; colorbar;
+title('2. Opposing LC Correction'); xlabel('X Grid'); ylabel('Y Grid');
 
-subplot(1, 3, 2);
-imagesc(opposingCorrection, [-7, 7]);
-axis equal tight;
-colorbar;
-title('2. Opposing LC Correction');
-xlabel('X Grid'); ylabel('Y Grid');
-
-subplot(1, 3, 3);
-imagesc(residualWavefront, [-7, 7]);
-axis equal tight;
-colorbar;
-title('3. Residual (After)');
-xlabel('X Grid'); ylabel('Y Grid');
+subplot(1, 3, 3); imagesc(w_post, [-7, 7]); axis equal tight; colorbar;
+title('3. Residual (After)'); xlabel('X Grid'); ylabel('Y Grid');
