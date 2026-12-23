@@ -6,250 +6,224 @@
 #include <algorithm>
 #include <iomanip>
 #include <sstream>
+#include <cstdio>
 #include "../include/MatrixLoader.hpp"
 #include "../include/ColorMapper.hpp"
 #include "../include/Slider.hpp"
 
 int main() {
-    std::cout << "Initializing Advanced Adaptive Optics Engine..." << std::endl;
+    printf("Starting pupil wavefront simulator...\n");
 
-    const int gridSize = 20;
-    sf::RenderWindow window(sf::VideoMode(1060, 880), "Adaptive Optical Matrix Engine");
-    window.setFramerateLimit(60);
+    const int sz = 20;
+    sf::RenderWindow win(sf::VideoMode(1060, 880), "Adaptive Optical Matrix Engine");
+    win.setFramerateLimit(60);
 
-    sf::Font font;
-    bool fontLoaded =
-        font.loadFromFile("assets/font.ttf") ||
-        font.loadFromFile("../assets/font.ttf") ||
-        font.loadFromFile("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf") ||
-        font.loadFromFile("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf");
+    sf::Font fnt;
+    bool fontOk = fnt.loadFromFile("assets/font.ttf") || fnt.loadFromFile("../assets/font.ttf") ||
+                  fnt.loadFromFile("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf") ||
+                  fnt.loadFromFile("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf");
 
-    if (!fontLoaded) {
-        std::cout << "Warning: Could not load any TTF font. HUD text rendering disabled.\n";
+    if (!fontOk) {
+        std::cout << "No font loaded, skipping HUD text.\n";
     }
 
-    sf::Text hudText;
-    if (fontLoaded) {
-        hudText.setFont(font);
-        hudText.setCharacterSize(16);
-        hudText.setFillColor(sf::Color::White);
-        hudText.setPosition(560.0f, 620.0f);
+    sf::Text hud;
+    if (fontOk) {
+        hud.setFont(fnt);
+        hud.setCharacterSize(16);
+        hud.setFillColor(sf::Color::White);
+        hud.setPosition(560.0f, 620.0f);
     }
 
-    sf::Clock updateClock;
-    float currentFPS = 0.0f;
+    sf::Clock clk;
+    float fps = 0.0f;
 
-    std::string csvPath = "../matlab/baseline_matrix.csv";
-    std::vector<std::vector<double>> wavefrontMatrix = MatrixLoader::loadCSV(csvPath, gridSize);
+    std::string csv_path = "../matlab/baseline_matrix.csv";
+    std::vector<std::vector<double>> wf_raw = MatrixLoader::loadCSV(csv_path, sz);
 
-    // Separate EKF state estimate, per-cell covariance matrix, and visible noise damper
-    std::vector<std::vector<double>> estimatedMatrix = wavefrontMatrix;
-    std::vector<std::vector<double>> kalmanP(gridSize, std::vector<double>(gridSize, 1.0));
-    const double kalmanQ = 0.02;      // Process noise covariance
-    double filteredNoiseScale = 1.0;  // Damps live screen noise as C is pressed
-    double lastAvgK = 0.0;
-    double lastR = 0.001;
+    // Keep a fallback grid so running from another folder doesn't break the window
+    if ((int)wf_raw.size() != sz) {
+        wf_raw.assign(sz, std::vector<double>(sz, 0.0));
+        printf("CSV size mismatch, using zeros for now.\n");
+    }
 
-    float originX = 60.0f;
-    float originY = 80.0f;
+    std::vector<std::vector<double>> wf_est = wf_raw;
+    std::vector<std::vector<double>> p_mat(sz, std::vector<double>(sz, 1.0));
+    const double q_val = 0.02;
+    double noise_mult = 1.0;
+    double prev_k = 0.0;
+    double prev_r = 0.001;
 
-    // Interactive control sliders on the right sidebar
-    Slider prescriptionSlider(560.0f, 100.0f, 240.0f, 10.0f, -6.00f, 6.00f, 1.0f, "Prescription Power", "D", false, 2);
+    float gx = 60.0f;
+    float gy = 80.0f;
+
+    Slider rxSlider(560.0f, 100.0f, 240.0f, 10.0f, -6.00f, 6.00f, 1.0f, "Prescription Power", "D", false, 2);
     Slider noiseSlider(560.0f, 195.0f, 240.0f, 10.0f, 0.0f, 50.0f, 0.0f, "Noise Injection", "dB", false, 2);
-    float lastNoiseDB = noiseSlider.currentValue;
+    float last_db = noiseSlider.currentValue;
 
-    // Live EKF telemetry sliders & value boxes
-    Slider kSlider(560.0f, 295.0f, 240.0f, 10.0f, -1.00f, 1.00f, static_cast<float>(lastAvgK), "Kalman Gain (avg K)", "", true, 4);
-    Slider rSlider(560.0f, 385.0f, 240.0f, 10.0f, 0.00f, 2.00f, static_cast<float>(lastR), "Measurement Noise (R)", "", true, 4);
-    Slider noiseScaleSlider(560.0f, 475.0f, 240.0f, 10.0f, 0.00f, 1.00f, static_cast<float>(filteredNoiseScale), "Noise Scale", "", true, 4);
+    Slider kSlider(560.0f, 295.0f, 240.0f, 10.0f, -1.00f, 1.00f, (float)prev_k, "Kalman Gain (avg K)", "", true, 4);
+    Slider rSlider(560.0f, 385.0f, 240.0f, 10.0f, 0.00f, 2.00f, (float)prev_r, "Measurement Noise (R)", "", true, 4);
+    Slider scaleSlider(560.0f, 475.0f, 240.0f, 10.0f, 0.00f, 1.00f, (float)noise_mult, "Noise Scale", "", true, 4);
+    Slider lcSlider(560.0f, 565.0f, 240.0f, 10.0f, 0.00f, 12.00f, 0.0f, "Opposing LC Correction (avg)", "", true, 3);
 
-    // Live opposing correction bar (magnitude needed to counteract the scaled wavefront estimate)
-    Slider lcCorrectionSlider(560.0f, 565.0f, 240.0f, 10.0f, 0.00f, 12.00f, 0.0f, "Opposing LC Correction (avg)", "", true, 3);
+    std::default_random_engine rng;
+    std::normal_distribution<double> norm_d(0.0, 1.0);
 
-    std::default_random_engine generator;
-    std::normal_distribution<double> noiseDistribution(0.0, 1.0);
+    while (win.isOpen()) {
+        sf::Event ev;
+        while (win.pollEvent(ev)) {
+            if (ev.type == sf::Event::Closed) win.close();
 
-    while (window.isOpen()) {
-        sf::Event event;
-        while (window.pollEvent(event)) {
-            if (event.type == sf::Event::Closed)
-                window.close();
+            rxSlider.handleEvent(ev, win);
+            noiseSlider.handleEvent(ev, win);
 
-            prescriptionSlider.handleEvent(event, window);
-            noiseSlider.handleEvent(event, window);
-
-            if (event.type == sf::Event::KeyPressed) {
-                if (event.key.code == sf::Keyboard::Escape) {
-                    window.close();
+            if (ev.type == sf::Event::KeyPressed) {
+                if (ev.key.code == sf::Keyboard::Escape) {
+                    win.close();
                 }
-                else if (event.key.code == sf::Keyboard::C) {
-                    double noiseDB = static_cast<double>(noiseSlider.currentValue);
-                    double noiseStdDev = (noiseDB > 0.0) ? (noiseDB / 50.0) : 0.0;
-                    double kalmanR = std::max(0.001, noiseStdDev * noiseStdDev);
-                    double totalGain = 0.0;
+                else if (ev.key.code == sf::Keyboard::C) {
+                    double db = (double)noiseSlider.currentValue;
+                    double sig = (db > 0.0) ? (db / 50.0) : 0.0;
+                    double r_now = std::max(0.001, sig * sig);
+                    double k_acc = 0.0;
 
-                    for (int i = 0; i < gridSize; ++i) {
-                        for (int j = 0; j < gridSize; ++j) {
-                            // 1. Predict covariance
-                            double pPred = kalmanP[i][j] + kalmanQ;
+                    for (int i = 0; i < sz; ++i) {
+                        for (int j = 0; j < sz; ++j) {
+                            double p_pred = p_mat[i][j] + q_val;
+                            double z_true = wf_raw[i][j] * (double)rxSlider.currentValue;
+                            double z_obs = std::sin(z_true) + sig * norm_d(rng);
 
-                            // 2. Nonlinear sensor measurement z = sin(x_true) + noise
-                            double scaledTrue = wavefrontMatrix[i][j] * static_cast<double>(prescriptionSlider.currentValue);
-                            double z = std::sin(scaledTrue) + noiseStdDev * noiseDistribution(generator);
+                            double x_now = wf_est[i][j];
+                            double h_hat = std::sin(x_now);
+                            double jac = std::cos(x_now);
 
-                            // 3. Nonlinear measurement prediction h(x_hat) and Jacobian H = dh/dx
-                            double xHat = estimatedMatrix[i][j];
-                            double hPred = std::sin(xHat);
-                            double H = std::cos(xHat);
-
-                            // 4. Per-cell Extended Kalman Gain
-                            double S = (H * pPred * H) + kalmanR;
-                            double K = (pPred * H) / S;
-
-                            // 5. Update state estimate and covariance
-                            estimatedMatrix[i][j] = xHat + K * (z - hPred);
-                            kalmanP[i][j] = (1.0 - K * H) * pPred;
-                            totalGain += K;
+                            double gain = (p_pred * jac) / ((jac * p_pred * jac) + r_now);
+                            wf_est[i][j] = x_now + gain * (z_obs - h_hat);
+                            p_mat[i][j] = (1.0 - gain * jac) * p_pred;
+                            k_acc += gain;
                         }
                     }
 
-                    // Visibly calm live rendered noise on screen
-                    filteredNoiseScale *= 0.65;
-                    double avgK = totalGain / (gridSize * gridSize);
+                    // Tone down flicker each press so you can see the estimate settle
+                    noise_mult *= 0.65;
+                    double avg_k = k_acc / (sz * sz);
 
-                    lastAvgK = avgK;
-                    lastR = kalmanR;
-                    kSlider.setValue(static_cast<float>(avgK));
-                    rSlider.setValue(static_cast<float>(kalmanR));
-                    noiseScaleSlider.setValue(static_cast<float>(filteredNoiseScale));
+                    prev_k = avg_k;
+                    prev_r = r_now;
+                    kSlider.setValue((float)avg_k);
+                    rSlider.setValue((float)r_now);
+                    scaleSlider.setValue((float)noise_mult);
 
-                    std::cout << "EKF step applied (avg K=" << avgK << ", R=" << kalmanR
-                              << ", noiseScale=" << filteredNoiseScale << ").\n";
+                    printf("Step C -> avg K: %.4f, R: %.4f, scale: %.4f\n", avg_k, r_now, noise_mult);
                 }
-                else if (event.key.code == sf::Keyboard::Up) {
-                    prescriptionSlider.adjustValue(0.2f);
+                else if (ev.key.code == sf::Keyboard::Up) rxSlider.adjustValue(0.2f);
+                else if (ev.key.code == sf::Keyboard::Down) rxSlider.adjustValue(-0.2f);
+                else if (ev.key.code == sf::Keyboard::Left || ev.key.code == sf::Keyboard::Right) {
+                    if (ev.key.code == sf::Keyboard::Left) {
+                        csv_path = "../matlab/baseline_matrix.csv";
+                    } else {
+                        csv_path = "../matlab/astigmatism_matrix.csv";
+                    }
+                    wf_raw = MatrixLoader::loadCSV(csv_path, sz);
+                    if ((int)wf_raw.size() != sz) wf_raw.assign(sz, std::vector<double>(sz, 0.0));
+                    wf_est = wf_raw;
+                    p_mat.assign(sz, std::vector<double>(sz, 1.0));
+                    noise_mult = 1.0;
+                    scaleSlider.setValue((float)noise_mult);
+                    std::cout << "Loaded profile: " << csv_path << "\n";
                 }
-                else if (event.key.code == sf::Keyboard::Down) {
-                    prescriptionSlider.adjustValue(-0.2f);
-                }
-                else if (event.key.code == sf::Keyboard::Left) {
-                    csvPath = "../matlab/baseline_matrix.csv";
-                    wavefrontMatrix = MatrixLoader::loadCSV(csvPath, gridSize);
-                    estimatedMatrix = wavefrontMatrix;
-                    kalmanP.assign(gridSize, std::vector<double>(gridSize, 1.0));
-                    filteredNoiseScale = 1.0;
-                    noiseScaleSlider.setValue(static_cast<float>(filteredNoiseScale));
-                    std::cout << "Switched to baseline wavefront profile." << std::endl;
-                }
-                else if (event.key.code == sf::Keyboard::Right) {
-                    csvPath = "../matlab/astigmatism_matrix.csv";
-                    wavefrontMatrix = MatrixLoader::loadCSV(csvPath, gridSize);
-                    estimatedMatrix = wavefrontMatrix;
-                    kalmanP.assign(gridSize, std::vector<double>(gridSize, 1.0));
-                    filteredNoiseScale = 1.0;
-                    noiseScaleSlider.setValue(static_cast<float>(filteredNoiseScale));
-                    std::cout << "Switched to astigmatism wavefront profile." << std::endl;
-                }
-                else if (event.key.code == sf::Keyboard::R) {
-                    prescriptionSlider.setValue(1.0f);
+                else if (ev.key.code == sf::Keyboard::R) {
+                    rxSlider.setValue(1.0f);
                     noiseSlider.setValue(0.0f);
-                    lastNoiseDB = noiseSlider.currentValue;
-                    estimatedMatrix = wavefrontMatrix;
-                    kalmanP.assign(gridSize, std::vector<double>(gridSize, 1.0));
-                    filteredNoiseScale = 1.0;
-                    lastAvgK = 0.0;
-                    lastR = 0.001;
-                    kSlider.setValue(static_cast<float>(lastAvgK));
-                    rSlider.setValue(static_cast<float>(lastR));
-                    noiseScaleSlider.setValue(static_cast<float>(filteredNoiseScale));
-                    std::cout << "Reset parameters and EKF state to default.\n";
+                    last_db = noiseSlider.currentValue;
+                    wf_est = wf_raw;
+                    p_mat.assign(sz, std::vector<double>(sz, 1.0));
+                    noise_mult = 1.0;
+                    prev_k = 0.0;
+                    prev_r = 0.001;
+                    kSlider.setValue((float)prev_k);
+                    rSlider.setValue((float)prev_r);
+                    scaleSlider.setValue((float)noise_mult);
+                    printf("Reset state and sliders.\n");
                 }
             }
         }
 
-        prescriptionSlider.update(window);
-        noiseSlider.update(window);
+        rxSlider.update(win);
+        noiseSlider.update(win);
 
-        if (std::abs(noiseSlider.currentValue - lastNoiseDB) > 0.01f) {
-            filteredNoiseScale = 1.0;
-            noiseScaleSlider.setValue(static_cast<float>(filteredNoiseScale));
-            lastNoiseDB = noiseSlider.currentValue;
+        if (std::abs(noiseSlider.currentValue - last_db) > 0.01f) {
+            noise_mult = 1.0;
+            scaleSlider.setValue((float)noise_mult);
+            last_db = noiseSlider.currentValue;
         }
 
-        window.clear(sf::Color(15, 15, 25));
+        win.clear(sf::Color(15, 15, 25));
 
-        double cellSize = 420.0 / gridSize;
-        double minVal = -7.0;
-        double maxVal = 7.0;
+        double px = 420.0 / sz;
+        double vmin = -7.0, vmax = 7.0;
+        double mid = sz / 2.0, rad = sz / 2.0;
 
-        double centerX = gridSize / 2.0;
-        double centerY = gridSize / 2.0;
-        double radius = gridSize / 2.0;
+        double corr_sum = 0.0, res_sum = 0.0;
+        int n_inside = 0;
 
-        double correctionSum = 0.0;
-        double residualSum = 0.0;
-        int pupilCellCount = 0;
+        for (int i = 0; i < sz; ++i) {
+            for (int j = 0; j < sz; ++j) {
+                sf::RectangleShape cell(sf::Vector2f((float)(px - 2.0), (float)(px - 2.0)));
+                cell.setPosition((float)(gx + j * px), (float)(gy + i * px));
 
-        for (int i = 0; i < gridSize; ++i) {
-            for (int j = 0; j < gridSize; ++j) {
-                sf::RectangleShape cell(sf::Vector2f(cellSize - 2.0f, cellSize - 2.0f));
-                cell.setPosition(originX + j * cellSize, originY + i * cellSize);
+                double dx = j - mid + 0.5;
+                double dy = i - mid + 0.5;
+                if ((dx * dx + dy * dy) <= (rad * rad)) {
+                    double db = (double)noiseSlider.currentValue;
+                    double n_jit = (db > 0.0) ? (db / 50.0) * norm_d(rng) * noise_mult : 0.0;
 
-                double dx = j - centerX + 0.5;
-                double dy = i - centerY + 0.5;
-                if ((dx * dx + dy * dy) <= (radius * radius)) {
-                    double noiseDB = static_cast<double>(noiseSlider.currentValue);
-                    double noiseFactor = (noiseDB > 0.0)
-                        ? (noiseDB / 50.0) * noiseDistribution(generator) * filteredNoiseScale
-                        : 0.0;
+                    double rx_now = (double)rxSlider.currentValue;
+                    double actual_w = wf_raw[i][j] * rx_now + n_jit;
+                    double est_w = wf_est[i][j] * rx_now;
+                    double opp_corr = -est_w;
+                    double rem_err = actual_w + opp_corr;
 
-                    double prescription = static_cast<double>(prescriptionSlider.currentValue);
-                    double actualWavefront = wavefrontMatrix[i][j] * prescription + noiseFactor;
-                    double estimatedWavefront = estimatedMatrix[i][j] * prescription;
-                    double opposingCorrection = -estimatedWavefront;
-                    double residualAfterCorrection = actualWavefront + opposingCorrection;
+                    corr_sum += std::abs(opp_corr);
+                    res_sum += std::abs(rem_err);
+                    n_inside++;
 
-                    correctionSum += std::abs(opposingCorrection);
-                    residualSum += std::abs(residualAfterCorrection);
-                    pupilCellCount++;
-
-                    double val = estimatedWavefront + noiseFactor;
-                    cell.setFillColor(valueToColor(val, minVal, maxVal));
+                    cell.setFillColor(valueToColor(est_w + n_jit, vmin, vmax));
                 } else {
                     cell.setFillColor(sf::Color(35, 35, 55));
                 }
-                window.draw(cell);
+                win.draw(cell);
             }
         }
 
-        double avgCorrection = (pupilCellCount > 0) ? (correctionSum / pupilCellCount) : 0.0;
-        double avgResidual = (pupilCellCount > 0) ? (residualSum / pupilCellCount) : 0.0;
-        lcCorrectionSlider.setValue(static_cast<float>(avgCorrection));
+        double avg_corr = (n_inside > 0) ? (corr_sum / n_inside) : 0.0;
+        double avg_res = (n_inside > 0) ? (res_sum / n_inside) : 0.0;
+        lcSlider.setValue((float)avg_corr);
 
-        prescriptionSlider.draw(window, font, fontLoaded);
-        noiseSlider.draw(window, font, fontLoaded);
-        kSlider.draw(window, font, fontLoaded);
-        rSlider.draw(window, font, fontLoaded);
-        noiseScaleSlider.draw(window, font, fontLoaded);
-        lcCorrectionSlider.draw(window, font, fontLoaded);
+        rxSlider.draw(win, fnt, fontOk);
+        noiseSlider.draw(win, fnt, fontOk);
+        kSlider.draw(win, fnt, fontOk);
+        rSlider.draw(win, fnt, fontOk);
+        scaleSlider.draw(win, fnt, fontOk);
+        lcSlider.draw(win, fnt, fontOk);
 
-        if (fontLoaded) {
-            float currentTime = updateClock.restart().asSeconds();
-            currentFPS = 1.0f / (currentTime > 0.0f ? currentTime : 0.001f);
+        if (fontOk) {
+            float dt = clk.restart().asSeconds();
+            fps = 1.0f / (dt > 0.0f ? dt : 0.001f);
 
             std::ostringstream oss;
             oss << std::fixed << std::setprecision(3);
             oss << "=== System & Compensation ===\n"
-                << "FPS: " << static_cast<int>(currentFPS) << "\n"
-                << "Profile: " << (csvPath.find("baseline") != std::string::npos ? "Baseline" : "Astigmatism") << "\n"
-                << "Avg LC Correction: " << avgCorrection << "\n"
-                << "Post-Correction Residual: " << avgResidual;
+                << "FPS: " << (int)fps << "\n"
+                << "Profile: " << (csv_path.find("baseline") != std::string::npos ? "Baseline" : "Astigmatism") << "\n"
+                << "Avg LC Correction: " << avg_corr << "\n"
+                << "Post-Correction Residual: " << avg_res;
 
-            hudText.setString(oss.str());
-            window.draw(hudText);
+            hud.setString(oss.str());
+            win.draw(hud);
         }
 
-        window.display();
+        win.display();
     }
     return 0;
 }
