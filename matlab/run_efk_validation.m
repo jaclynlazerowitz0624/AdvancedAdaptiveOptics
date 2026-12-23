@@ -1,60 +1,51 @@
-% run_ekf_validation.m
-% Validates the Extended Kalman Filter (EKF) against the baseline CSV matrix
+% Checks how the EKF converges over several steps on a CSV wavefront grid
 
 function run_ekf_validation(csvPath, noiseDB, steps)
     if nargin < 1, csvPath = 'baseline_matrix.csv'; end
     if nargin < 2, noiseDB = 35; end
     if nargin < 3, steps = 25; end
 
-    trueMatrix = readmatrix(csvPath);
-    [rows, cols] = size(trueMatrix);
+    wf = readmatrix(csvPath);
+    [nr, nc] = size(wf);
 
-    % EKF parameters (matched to C++ engine)
-    Q = 0.02;
-    noiseStd = noiseDB / 50.0;
-    R = max(0.001, noiseStd^2);
+    % Same tuning numbers used in main.cpp so offline checks match the window
+    qStep = 0.02;
+    sig = noiseDB / 50.0;
+    rNoise = max(0.001, sig^2);
 
-    xHat = zeros(rows, cols);
-    P = ones(rows, cols);
+    est = zeros(nr, nc);
+    pErr = ones(nr, nc);
 
-    rawRMSE = zeros(1, steps);
-    ekfRMSE = zeros(1, steps);
+    measRmse = zeros(1, steps);
+    estRmse = zeros(1, steps);
 
     for k = 1:steps
-        % Nonlinear sensor measurement: z = sin(x_true) + noise
-        z = sin(trueMatrix) + noiseStd * randn(rows, cols);
+        % Wrapped sensor reading with random noise added
+        obs = sin(wf) + sig * randn(nr, nc);
 
-        % Predict
-        pPred = P + Q;
+        pPred = pErr + qStep;
+        predObs = sin(est);
+        jac = cos(est);
 
-        % Nonlinear measurement prediction and analytical Jacobian
-        hPred = sin(xHat);
-        H = cos(xHat);
+        gain = (pPred .* jac) ./ ((jac .* pPred .* jac) + rNoise);
+        est = est + gain .* (obs - predObs);
+        pErr = (1 - gain .* jac) .* pPred;
 
-        % Per-cell EKF update
-        S = (H .* pPred .* H) + R;
-        K = (pPred .* H) ./ S;
-
-        xHat = xHat + K .* (z - hPred);
-        P = (1 - K .* H) .* pPred;
-
-        % Track error over time
-        rawRMSE(k) = sqrt(mean((z(:) - sin(trueMatrix(:))).^2));
-        ekfRMSE(k) = sqrt(mean((xHat(:) - trueMatrix(:)).^2));
+        measRmse(k) = sqrt(mean((obs(:) - sin(wf(:))).^2));
+        estRmse(k) = sqrt(mean((est(:) - wf(:)).^2));
     end
 
-    % Verify analytical Jacobian vs finite difference at a sample point
-    testX = 0.7;
-    epsVal = 1e-6;
-    numJ = (sin(testX + epsVal) - sin(testX - epsVal)) / (2 * epsVal);
-    anaJ = cos(testX);
-    fprintf('Jacobian check | Analytical: %.6f | Numerical: %.6f | Diff: %.2e\n', ...
-            anaJ, numJ, abs(anaJ - numJ));
+    % Quick finite-diff sanity check so we know cos(x) matches d/dx sin(x)
+    x0 = 0.7;
+    h = 1e-6;
+    numGrad = (sin(x0 + h) - sin(x0 - h)) / (2 * h);
+    exactGrad = cos(x0);
+    fprintf('Jacobian check | Exact: %.6f | Num: %.6f | Diff: %.2e\n', ...
+            exactGrad, numGrad, abs(exactGrad - numGrad));
 
-    % Plot convergence
     figure;
-    plot(1:steps, rawRMSE, 'r--', 'LineWidth', 1.5); hold on;
-    plot(1:steps, ekfRMSE, 'b-', 'LineWidth', 2);
+    plot(1:steps, measRmse, 'r--', 'LineWidth', 1.5); hold on;
+    plot(1:steps, estRmse, 'b-', 'LineWidth', 2);
     xlabel('EKF Step (C Key Press)');
     ylabel('RMSE');
     title(sprintf('EKF Convergence at %.0f dB Noise', noiseDB));
