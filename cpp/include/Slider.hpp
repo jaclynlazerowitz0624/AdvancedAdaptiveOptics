@@ -1,6 +1,5 @@
 #ifndef SLIDER_HPP
 #define SLIDER_HPP
-
 #include <SFML/Graphics.hpp>
 #include <string>
 #include <iomanip>
@@ -10,20 +9,17 @@
 class Slider {
 public:
     float x, y, width, height;
-    float minVal, maxVal;
+    	float minVal, maxVal;
     float val;
     std::string label;
     std::string unitStr;
     bool dragging;
     bool locked;
-    int dec;
+    int  dec;
 
     Slider(float sx, float sy, float w, float h, float lo, float hi, float initVal,
-           std::string lbl, std::string u = "", bool isReadOnly = false, int decimals = 2)
-        : x(sx), y(sy), width(w), height(h), minVal(lo), maxVal(hi),
-          val(initVal), label(lbl), unitStr(u), dragging(false), locked(isReadOnly), dec(decimals) {}
+           std::string lbl, std::string u = "", bool isReadOnly = false, int decimals = 2) : x(sx), y(sy), width(w), height(h), minVal(lo), maxVal(hi), val(initVal), label(lbl), unitStr(u), dragging(false), locked(isReadOnly), dec(decimals) {}
 
-    // Keep public member names compatible with main.cpp
     float& currentValue = val;
     bool& isDragging = dragging;
     bool& readOnly = locked;
@@ -34,28 +30,25 @@ public:
 
     void handleEvent(const sf::Event& ev, const sf::RenderWindow& win) {
         if (locked) return;
-
         if (ev.type == sf::Event::MouseButtonPressed && ev.mouseButton.button == sf::Mouse::Left) {
-            sf::Vector2i mp = sf::Mouse::getPosition(win);
+        sf::Vector2i mp = sf::Mouse::getPosition(win);
             float mx = (float)mp.x;
             float my = (float)mp.y;
-
-            // Generous hit box so clicking near the knob still feels responsive
             if (mx >= x - 10.0f && mx <= x + width + 10.0f && my >= y - 30.0f && my <= y + height + 30.0f) {
                 dragging = true;
                 moveFromMouse(mx);
             }
-        }
+  }
         else if (ev.type == sf::Event::MouseButtonReleased && ev.mouseButton.button == sf::Mouse::Left) {
             dragging = false;
-        }
+   }
     }
 
     void update(const sf::RenderWindow& win) {
         if (!locked && dragging) {
             sf::Vector2i mp = sf::Mouse::getPosition(win);
             moveFromMouse((float)mp.x);
-        }
+    }
     }
 
     void adjustValue(float step) {
