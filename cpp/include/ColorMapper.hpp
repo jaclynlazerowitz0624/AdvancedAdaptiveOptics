@@ -5,25 +5,20 @@
 #include <algorithm>
 #include <cmath>
 
-inline sf::Color valueToColor(double val, double minVal, double maxVal){
-    if (std::abs(maxVal - minVal) < 0.00001) {
-        return sf::Color(0, 255, 255);
-    }
+// Turns grid numbers into a heat-style color so high and low spots stand out fast
+inline sf::Color valueToColor(double v, double lo, double hi) {
+    if (std::abs(hi - lo) < 0.00001) return sf::Color(0, 255, 255);
 
-    //Normalize value between set parameters
-    double normalized = (val - minVal) / (maxVal - minVal);
-    normalized = std::clamp(normalized, 0.0, 1.0);
+    double t = (v - lo) / (hi - lo);
+    if (t < 0.0) t = 0.0;
+    if (t > 1.0) t = 1.0;
 
-    //Color mapping [blue->cyan->green->yellow->red]
-    double r = std::clamp(1.5 - std::abs(normalized * 4.0 - 3.0), 0.0, 1.0);
-    double g = std::clamp(1.5 - std::abs(normalized * 4.0 - 2.0), 0.0, 1.0);
-    double b = std::clamp(1.5 - std::abs(normalized * 4.0 - 1.0), 0.0, 1.0);
+    // Rough jet-like ramp so negative, zero, and positive values are easy to tell apart
+    double rf = std::clamp(1.5 - std::abs(t * 4.0 - 3.0), 0.0, 1.0);
+    double gf = std::clamp(1.5 - std::abs(t * 4.0 - 2.0), 0.0, 1.0);
+    double bf = std::clamp(1.5 - std::abs(t * 4.0 - 1.0), 0.0, 1.0);
 
-    sf::Uint8 r_col = static_cast<sf::Uint8>(r * 255.0);
-    sf::Uint8 g_col = static_cast<sf::Uint8>(g * 255.0);
-    sf::Uint8 b_col = static_cast<sf::Uint8>(b * 255.0);
-
-    return sf::Color(r_col, g_col, b_col);
+    return sf::Color((sf::Uint8)(rf * 255.0), (sf::Uint8)(gf * 255.0), (sf::Uint8)(bf * 255.0));
 }
 
 #endif // COLOR_MAPPER_HPP
