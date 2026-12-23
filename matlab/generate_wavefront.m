@@ -1,9 +1,15 @@
-N = 20;
-[X, Y] = meshgrid(linspace(-1, 1, N), linspace(-1, 1, N));
-prescription_d_sphere = -3.5;
-Phi_biometric = prescription_d_sphere * (X.^2 + Y.^2);
-Phi_noise = 0.05 * sin(5*X) .* cos(5*Y);
-Phi_total = Phi_biometric + Phi_noise;
-csvwrite('baseline_matrix.csv', Phi_total);
-disp('Theoretical Wavefront Matrix successfully generated and exported.');
+% Makes a 20x20 baseline grid with sphere curvature plus a little ripple and saves it
+clear; clc;
 
+n = 20;
+[gx, gy] = meshgrid(linspace(-1, 1, n), linspace(-1, 1, n));
+
+rx_sphere = -3.5;
+base_curve = rx_sphere * (gx.^2 + gy.^2);
+
+% Small cross-ripple so the grid isn't completely smooth
+ripple = 0.05 * sin(5 * gx) .* cos(5 * gy);
+total_grid = base_curve + ripple;
+
+csvwrite('baseline_matrix.csv', total_grid);
+disp('Saved baseline_matrix.csv');
