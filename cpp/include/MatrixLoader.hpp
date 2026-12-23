@@ -6,33 +6,39 @@
 #include <fstream>
 #include <sstream>
 #include <iostream>
+#include <cstdio>
 
 class MatrixLoader {
 public:
-	static std::vector<std::vector<double>> loadCSV(const std::string& filename, int N = 20) {
-		std::vector<std::vector<double>> matrix(N, std::vector<double>(N, 0.0));
-		std::ifstream file(filename);
+	static std::vector<std::vector<double>> loadCSV(const std::string& path, int sz = 20) {
+		std::vector<std::vector<double>> grid(sz, std::vector<double>(sz, 0.0));
+		std::ifstream fin(path);
 
-		if (!file.is_open()) {
-			std::cerr << "Error: Could not open file " << filename << std::endl;
-			return matrix;
+		// Return zeros if the file isn't there instead of crashing right away
+		if (!fin.is_open()) {
+			printf("Couldn't open %s\n", path.c_str());
+			return grid;
 		}
 
-		std::string line;
-		int row = 0;
-		while (std::getline(file, line) && row < N) {
-			std::stringstream ss(line);
-			std::string val;
-			int col = 0;
-			while (std::getline(ss, val, ',') && col < N) {
-				matrix[row][col] = std::stod(val);
-				col++;
+		std::string ln;
+		int r = 0;
+		while (std::getline(fin, ln) && r < sz) {
+			std::stringstream s(ln);
+			std::string cell;
+			int c = 0;
+			while (std::getline(s, cell, ',') && c < sz) {
+				try {
+					grid[r][c] = std::stod(cell);
+				} catch (...) {
+					grid[r][c] = 0.0;
+				}
+				c++;
 			}
-			row++;
+			r++;
 		}
 
-		std::cout << "Successfully loaded wavefront matrix from " << filename << std::endl;
-		return matrix;
+		std::cout << "Loaded matrix from " << path << "\n";
+		return grid;
 	}
 };
 
