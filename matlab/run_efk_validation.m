@@ -18,7 +18,6 @@ function run_ekf_validation(csvPath, noiseDB, steps)
 
     for k = 1:steps
           obs = sin(wf) + sig * randn(nr, nc);
-
         pPred = pErr + qStep;
         predObs = sin(est);
         jac   = cos(est);
@@ -26,12 +25,9 @@ function run_ekf_validation(csvPath, noiseDB, steps)
         gain = (pPred .* jac) ./ ((jac .* pPred .* jac) + rNoise);
         est =  est + gain .* (obs - predObs);
         pErr = (1 - gain .* jac) .* pPred;
-
         measRmse(k) = sqrt(mean((obs(:) - sin(wf(:))).^2));
         estRmse(k) = sqrt(mean((est(:) - wf(:)).^2));
     end
-
-    % Quick finite-diff sanity check so we know cos(x) matches d/dx sin(x)
     x0 = 0.7;
     h = 1e-6;
     numGrad =(sin(x0 + h) - sin(x0 - h)) / (2 * h);
@@ -39,7 +35,7 @@ function run_ekf_validation(csvPath, noiseDB, steps)
     fprintf('Jacobian check | Exact: %.6f | Num: %.6f | Diff: %.2e\n', ...
             exactGrad, numGrad, abs(exactGrad - numGrad));
 
-figure;
+      figure;
     plot(1:steps, measRmse, 'r--', 'LineWidth', 1.5); hold on;
     plot(1:steps, estRmse, 'b-', 'LineWidth', 2);
    xlabel('EKF Step (C Key Press)');
