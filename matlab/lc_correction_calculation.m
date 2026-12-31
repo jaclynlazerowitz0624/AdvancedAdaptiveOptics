@@ -1,5 +1,3 @@
-% Quick test script to check opposing correction behavior offline
-
 clear; clc; close all;
 
 n = 20;
@@ -8,23 +6,23 @@ ndb = 0.0;
 fname = 'baseline_matrix.csv';
 
 if ~isfile(fname)
-    error('Missing %s - run from matlab/ folder.', fname);
+ error('Missing %s - run from matlab/ folder.', fname);
 end
 
 d = readmatrix(fname);
-if ~isequal(size(d), [n, n])
+  if ~isequal(size(d), [n, n])
     error('Bad grid size in %s.', fname);
 end
 
-c0 = n / 2.0;
+  c0 = n / 2.0;
 r_max = n / 2.0;
 mask = false(n, n);
 for r = 1:n
-    for c = 1:n
+ for c = 1:n
         if ((c - 1 - c0 + 0.5)^2 + (r - 1 - c0 + 0.5)^2) <= r_max^2
             mask(r, c) = true;
-        end
-    end
+ end
+  end
 end
 
 sig = 0;
